@@ -380,7 +380,7 @@ async function explain(res) {
   if (res.status === 401) return "トークンが無効か期限切れです。設定タブでトークンを確認してください。";
   if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") return "GitHub API の利用上限に達しました。しばらく待ってから再読み込みしてください。";
   if (res.status === 403) return `権限がありません（${msg}）。トークンの権限（Contents と Actions の Read and write）を確認してください。`;
-  if (res.status === 404) return "見つかりません。ユーザー名・リポジトリ名・ブランチと、トークンの対象リポジトリを確認してください。";
+  if (res.status === 404) return `見つかりません（GitHub: ${msg || "Not Found"}）。ユーザー名・リポジトリ名・ブランチと、トークンの権限を確認してください。`;
   if (res.status === 409) return "同時に更新されたため保存できませんでした。もう一度試してください。";
   if (res.status === 422) return `リクエストが拒否されました（${msg}）。`;
   return `GitHub API エラー ${res.status}: ${msg}`;
@@ -792,10 +792,28 @@ async function connectionTest() {
   const line = (ok, text) => `<li class="${ok ? "test-ok" : "test-ng"}">${ok ? "✓" : "✗"} ${esc(text)}</li>`;
   out.innerHTML = `<li class="hint">確認中…</li>`;
   const rows = [];
-  try { await gh(""); rows.push(line(true, "リポジトリにアクセスできます")); }
+  let repoInfo;
+  try { repoInfo = await (await gh("")).json(); }
   catch (e) { out.innerHTML = line(false, e.message); return false; }
-  try { await readFile("state/status.json"); rows.push(line(true, "status.json を読めます")); }
-  catch (e) { rows.push(line(false, `status.json: ${e.message}`)); out.innerHTML = rows.join(""); return false; }
+  rows.push(line(true, `リポジトリ ${repoInfo.full_name || S.cfg.repo} にアクセスできます（${repoInfo.private ? "private" : "public"}）`));
+  if (repoInfo.private === false) {
+    rows.push(line(false, "これは public リポジトリです。データの入った private リポジトリ（research-room）を指定してください。"));
+    out.innerHTML = rows.join(""); return false;
+  }
+  if (repoInfo.default_branch && repoInfo.default_branch !== S.cfg.branch)
+    rows.push(`<li class="hint">注意: ブランチ欄は「${esc(S.cfg.branch)}」ですが、リポジトリの既定ブランチは「${esc(repoInfo.default_branch)}」です。</li>`);
+  try { await readFile("state/status.json"); rows.push(line(true, "status.json を読めます（Contents の権限 OK）")); }
+  catch (e) {
+    let why = e.message;
+    if (e.status === 404 || e.status === 403) {
+      let branchOk = true;
+      try { await gh(`/branches/${encodeURIComponent(S.cfg.branch)}`); } catch (b) { if (b.status === 404) branchOk = false; }
+      why = branchOk
+        ? "ファイルを読めません。トークンに「Contents: Read and write」の権限が無い可能性が高いです。GitHub のトークン設定で権限を確認・追加してください（同じトークンのまま編集できます）。"
+        : `ブランチ「${S.cfg.branch}」が見つかりません。ブランチ欄を main にしてください。`;
+    }
+    rows.push(line(false, `status.json: ${why}`)); out.innerHTML = rows.join(""); return false;
+  }
   try { await gh(`/actions/runs?per_page=1`); rows.push(line(true, "Actions の状態を読めます")); }
   catch (e) { rows.push(line(false, `Actions: ${e.message}（「今すぐ1ラウンド」と実行中の表示が使えません）`)); }
   out.innerHTML = rows.join("");
