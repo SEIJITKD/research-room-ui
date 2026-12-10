@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4F46E5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="研究ルーム">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>研究ルーム</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.js"
+        integrity="sha384-SJ+I3dJg+sJEce9OVHQmvC9rdBsK1s2PWpTgyRszuNqNkiAqsN0HivO/4vjD7EE9" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js"
+        integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
+<style>
+:root {
+  --bg: #ffffff; --bg2: #f6f6f8; --fg: #1d1c1d; --muted: #6b6a70; --border: #e3e2e6;
+  --accent: #4F46E5; --accent-fg: #ffffff; --accent-soft: #eef0ff;
+  --danger: #c4314b; --danger-soft: #fdecef; --warn: #b26b00; --warn-soft: #fff6e5;
+  --ok: #1a7f4b; --hl: #fff3c4; --code: #f1f1f3;
+  --tabbar-h: 56px; --composer-h: 0px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1d21; --bg2: #222529; --fg: #e8e8e8; --muted: #9a9ba0; --border: #34373c;
+    --accent: #8b85ff; --accent-fg: #14121f; --accent-soft: #2a2944;
+    --danger: #ff7a8f; --danger-soft: #3a1f25; --warn: #f0b155; --warn-soft: #3a2f1c;
+    --ok: #5fd49a; --hl: #4a4320; --code: #2b2e33;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body {
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  -webkit-text-size-adjust: 100%;
+  padding-bottom: calc(var(--tabbar-h) + var(--composer-h) + var(--safe-b) + 8px);
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+a { color: var(--accent); }
+.wrap { max-width: 760px; margin: 0 auto; }
+
+/* top bar */
+.topbar {
+  position: sticky; top: 0; z-index: 20; background: var(--bg);
+  border-bottom: 1px solid var(--border); padding: calc(env(safe-area-inset-top, 0px) + 8px) 14px 8px;
+}
+.topbar .row { display: flex; align-items: center; gap: 8px; }
+.topbar h1 { font-size: 17px; margin: 0; font-weight: 800; white-space: nowrap; }
+.topbar .topic { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--bg2); color: var(--muted); white-space: nowrap; }
+.badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.badge.active { color: var(--ok); }
+.badge.running { color: var(--accent); }
+.badge.running::before { animation: pulse 1s infinite alternate; }
+.badge.paused, .badge.paused_budget { color: var(--warn); }
+.badge.awaiting_human { color: var(--danger); }
+@keyframes pulse { from { opacity: .25 } to { opacity: 1 } }
+.icon-btn { margin-left: auto; border: 0; background: none; padding: 6px; border-radius: 8px; color: var(--muted); font-size: 18px; line-height: 1; }
+
+/* cards */
+.pad { padding: 12px 14px; }
+.card { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 10px 14px; background: var(--bg); }
+.card h2 { font-size: 13px; margin: 0 0 6px; color: var(--muted); font-weight: 700; letter-spacing: .02em; }
+.card.error { border-color: var(--danger); background: var(--danger-soft); }
+.card.question { border-color: var(--danger); background: var(--danger-soft); }
+.card.question h2 { color: var(--danger); }
+.card.info { background: var(--bg2); }
+.statusline { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.btnrow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.btn { border: 1px solid var(--border); background: var(--bg); border-radius: 8px; padding: 7px 12px; font-size: 14px; font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn.danger { color: var(--danger); }
+.btn:disabled { opacity: .5; }
+.link-btn { border: 0; background: none; color: var(--accent); padding: 4px 0; font-size: 13.5px; font-weight: 600; }
+.collapsible { position: relative; overflow: hidden; }
+.collapsible.closed { max-height: var(--closed-h, 9em); }
+.collapsible.closed::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3em; background: linear-gradient(transparent, var(--fade-bg, var(--bg))); }
+.card.info .collapsible { --fade-bg: var(--bg2); }
+
+/* markdown */
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md p { margin: .35em 0; }
+.md ul, .md ol { margin: .35em 0; padding-left: 1.4em; }
+.md li { margin: .1em 0; }
+.md h1 { font-size: 16px; margin: .2em 0 .5em; }
+.md h2 { font-size: 14.5px; margin: .9em 0 .3em; color: var(--fg); }
+.md h3 { font-size: 14px; margin: .8em 0 .3em; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: .8em 0; }
+.md code { background: var(--code); border-radius: 4px; padding: 0 4px; font-size: .92em; }
+.md pre { background: var(--code); padding: 8px; border-radius: 8px; overflow-x: auto; }
+.md pre code { padding: 0; }
+.md table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 13.5px; margin: .5em 0; }
+.md th, .md td { border: 1px solid var(--border); padding: 4px 7px; vertical-align: top; }
+.md blockquote { margin: .4em 0; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); }
+.md a.ref { font-family: ui-monospace, Menlo, monospace; font-size: .88em; text-decoration: none; background: var(--accent-soft); border-radius: 4px; padding: 0 3px; }
+
+/* timeline */
+.timeline { padding: 4px 0 8px; }
+.divider { display: flex; align-items: center; gap: 8px; margin: 18px 14px 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.divider span { border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; background: var(--bg); white-space: nowrap; }
+.roundinfo { margin: 4px 14px 8px; font-size: 13px; color: var(--muted); }
+.roundinfo b { color: var(--fg); }
+.chip { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--bg2); color: var(--muted); vertical-align: 1px; }
+.chip.continue { color: var(--ok); } .chip.awaiting_human, .chip.error { color: var(--danger); }
+.chip.converged { color: var(--accent); } .chip.budget_stop { color: var(--warn); }
+.chip.k-opening, .chip.k-closing { background: var(--accent-soft); color: var(--accent); }
+.chip.pending { background: var(--warn-soft); color: var(--warn); }
+
+.msg { display: flex; gap: 10px; padding: 8px 14px; position: relative; -webkit-touch-callout: none; }
+.msg.hl { animation: hl 2.2s ease-out; }
+@keyframes hl { from { background: var(--hl); } to { background: transparent; } }
+.av { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 8px; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+.msg .body { min-width: 0; flex: 1; }
+.meta { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.meta b { font-size: 15px; }
+.meta .t { font-size: 11.5px; color: var(--muted); }
+.content.clamp { max-height: 15.5em; overflow: hidden; position: relative; }
+.content.clamp.overflow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.6em; background: linear-gradient(transparent, var(--bg)); }
+.acts { display: flex; gap: 14px; align-items: center; margin-top: 2px; font-size: 12.5px; }
+.acts button { border: 0; background: none; padding: 2px 0; color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.acts a { color: var(--muted); text-decoration: none; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+.msg.human .av { background: #3f6fb5; }
+.msg.human .bubble { background: var(--accent-soft); border-radius: 10px; padding: 6px 10px; margin-top: 2px; }
+.ack { font-size: 12.5px; color: var(--muted); margin-top: 4px; border-left: 2px solid var(--border); padding-left: 8px; }
+.sys { margin: 6px 14px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); background: var(--bg2); border-radius: 8px; }
+.sys .md p { margin: 0; }
+.loadmore { display: block; margin: 8px auto; }
+.empty { text-align: center; color: var(--muted); padding: 24px 14px; font-size: 14px; }
+.tojump { position: fixed; right: 16px; bottom: calc(var(--tabbar-h) + var(--composer-h) + var(--safe-b) + 14px); z-index: 25;
+  border: 1px solid var(--border); background: var(--bg); border-radius: 999px; padding: 7px 13px; font-size: 13px; font-weight: 700; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+
+/* composer */
+.composer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar-h) + var(--safe-b)); z-index: 30; background: var(--bg); border-top: 1px solid var(--border); }
+.composer .inner { max-width: 760px; margin: 0 auto; padding: 8px 10px; display: flex; gap: 8px; align-items: flex-end; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: 0 0 auto; }
+.seg button { border: 0; background: none; padding: 6px 9px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.seg button.on { background: var(--accent); color: var(--accent-fg); }
+textarea { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--bg); resize: none; font-size: 16px; line-height: 1.45; }
+.composer textarea { max-height: 30vh; min-height: 38px; }
+.send { flex: 0 0 auto; border: 0; background: var(--accent); color: var(--accent-fg); border-radius: 10px; padding: 8px 12px; font-weight: 800; }
+.send:disabled { opacity: .4; }
+.hint { font-size: 12px; color: var(--muted); }
+
+/* tab bar */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--bg2); border-top: 1px solid var(--border); padding-bottom: var(--safe-b); }
+.tabbar .inner { max-width: 760px; margin: 0 auto; display: flex; height: var(--tabbar-h); }
+.tabbar button { flex: 1; border: 0; background: none; font-size: 11.5px; font-weight: 700; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; position: relative; }
+.tabbar button .ic { font-size: 20px; line-height: 1; }
+.tabbar button.on { color: var(--accent); }
+.tabbar .dot { position: absolute; top: 7px; left: calc(50% + 8px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10.5px; line-height: 16px; }
+
+/* forms */
+label { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 4px; }
+input[type=text], input[type=password] { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); font-size: 16px; }
+.list { list-style: none; padding: 0; margin: 0; }
+.list li { padding: 10px 0; border-top: 1px solid var(--border); }
+.list li:first-child { border-top: 0; }
+.list .sub { font-size: 12px; color: var(--muted); }
+pre.raw { white-space: pre-wrap; font-size: 12.5px; background: var(--code); padding: 10px; border-radius: 8px; max-height: 50vh; overflow: auto; }
+.test-ok { color: var(--ok); } .test-ng { color: var(--danger); }
+
+/* sheet */
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 50; display: none; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; background: var(--bg); border-radius: 16px 16px 0 0; padding: 14px 14px calc(14px + var(--safe-b)); max-width: 760px; margin: 0 auto; transform: translateY(105%); transition: transform .2s; }
+.sheet.open { transform: none; }
+.sheet h3 { margin: 0 0 8px; font-size: 16px; }
+.sheet .quote { font-size: 13px; color: var(--muted); border-left: 3px solid var(--border); padding-left: 8px; margin-bottom: 8px; max-height: 6.5em; overflow: hidden; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + var(--composer-h) + var(--safe-b) + 16px); z-index: 60; background: var(--fg); color: var(--bg); padding: 9px 14px; border-radius: 10px; font-size: 13.5px; max-width: 92vw; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.toast.show { opacity: 1; }
+.toast.err { background: var(--danger); color: #fff; }
+.loading { height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 50% 100%; animation: load 1s linear infinite; visibility: hidden; position: absolute; left: 0; right: 0; bottom: -1px; }
+.loading.on { visibility: visible; }
+@keyframes load { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <div class="row">
+      <h1># 研究ルーム</h1>
+      <span id="badge" class="badge" hidden></span>
+      <button class="icon-btn" id="reloadBtn" aria-label="再読み込み">↻</button>
+    </div>
+    <div class="topic" id="topic"></div>
+  </div>
+  <div class="loading" id="loading"></div>
+</header>
+
+<main class="wrap">
+  <!-- 会話 -->
+  <section id="view-chat">
+    <div id="banners"></div>
+    <div id="channel"></div>
+    <div class="timeline" id="timeline"></div>
+    <div id="pending"></div>
+    <div id="chatEnd"></div>
+  </section>
+
+  <!-- コメント -->
+  <section id="view-comments" hidden>
+    <div class="card">
+      <h2>コメントを送る</h2>
+      <div class="seg" id="cType">
+        <button data-type="note" class="on">メモ</button><button data-type="directive">方針</button>
+      </div>
+      <p class="hint" id="cTypeHint"></p>
+      <textarea id="cText" rows="4" placeholder="議論への指示やメモを書く"></textarea>
+      <div class="btnrow"><button class="btn primary" id="cSend">送信</button></div>
+    </div>
+    <div class="card">
+      <h2>有効な方針</h2>
+      <ul class="list" id="directives"></ul>
+    </div>
+    <div class="card">
+      <h2>未処理（次のラウンドで反映）</h2>
+      <ul class="list" id="pendingList"></ul>
+    </div>
+    <div class="card">
+      <h2>反映済み</h2>
+      <ul class="list" id="doneList"></ul>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section id="view-settings" hidden>
+    <div class="card">
+      <h2>接続</h2>
+      <p class="hint">データは private リポジトリにあり、このページには含まれません。下の情報はこの端末のブラウザにだけ保存されます。</p>
+      <label for="sOwner">GitHub ユーザー名</label><input type="text" id="sOwner" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="sRepo">リポジトリ名</label><input type="text" id="sRepo" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="research-room">
+      <label for="sBranch">ブランチ</label><input type="text" id="sBranch" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="main">
+      <label for="sToken">Personal Access Token</label>
+      <input type="password" id="sToken" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_...">
+      <div class="btnrow">
+        <button class="btn primary" id="sSave">保存して接続テスト</button>
+        <button class="btn danger" id="sClear">トークンを削除</button>
+      </div>
+      <ul class="list" id="sTest" style="margin-top:8px"></ul>
+      <details style="margin-top:8px"><summary class="hint">トークンの作り方</summary>
+        <ol class="hint">
+          <li>GitHub の Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
+          <li>Repository access: <b>Only select repositories</b> → research-room だけを選ぶ</li>
+          <li>Permissions: <b>Contents: Read and write</b>、<b>Actions: Read and write</b>（Metadata: Read は自動で付く）</li>
+          <li>作成されたトークン（github_pat_…）を上の欄に貼る</li>
+        </ol>
+      </details>
+    </div>
+    <div class="card">
+      <h2>ログ</h2>
+      <button class="btn" id="dlAll">全ログを Markdown でダウンロード</button>
+    </div>
+    <div class="card">
+      <h2>テーマ（config/theme.md）</h2>
+      <p class="hint">設定の編集は GitHub 上で行います（この画面では閲覧のみ）。</p>
+      <pre class="raw" id="rawTheme"></pre>
+    </div>
+    <div class="card">
+      <h2>役割（config/roles.yaml）</h2>
+      <pre class="raw" id="rawRoles"></pre>
+    </div>
+  </section>
+</main>
+
+<button class="tojump" id="toBottom" hidden>最新へ ↓</button>
+
+<div class="composer" id="composer">
+  <div class="inner">
+    <div class="seg" id="qType"><button data-type="note" class="on">メモ</button><button data-type="directive">方針</button></div>
+    <textarea id="qText" rows="1" placeholder="メモを送る（次のラウンドで反映）"></textarea>
+    <button class="send" id="qSend" disabled>送信</button>
+  </div>
+</div>
+
+<nav class="tabbar">
+  <div class="inner">
+    <button data-tab="chat" class="on"><span class="ic">💬</span>会話</button>
+    <button data-tab="comments"><span class="ic">✍️</span>コメント<span class="dot" id="pendingDot" hidden></span></button>
+    <button data-tab="settings"><span class="ic">⚙︎</span>設定</button>
+  </div>
+</nav>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true">
+  <h3 id="shTitle"></h3>
+  <div class="quote" id="shQuote"></div>
+  <textarea id="shText" rows="4"></textarea>
+  <div class="btnrow"><button class="btn primary" id="shSend">送信</button><button class="btn" id="shCancel">キャンセル</button></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ basics */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const LS = { owner: "rr.owner", repo: "rr.repo", branch: "rr.branch", token: "rr.token" };
+const ROUNDS_PER_PAGE = 3;
+const POLL_MS = 30000;
+const STATE_LABELS = { active: "稼働中", running: "実行中", paused: "一時停止", awaiting_human: "人間待ち", paused_budget: "予算停止" };
+const OUTCOME_LABELS = { continue: "継続", awaiting_human: "人間待ち", converged: "収束", budget_stop: "予算停止", error: "エラー" };
+const TYPE_LABELS = { note: "メモ", directive: "方針", reply: "返信", pause: "一時停止", resume: "再開", retire_directive: "方針の取り下げ" };
+const TYPE_HINTS = {
+  note: "メモ: 次のラウンドで一度だけ全員に伝わります。",
+  directive: "方針: 取り下げるまで、毎ターン全員に示されます（最優先）。",
+};
+
+const S = {
+  cfg: { owner: "", repo: "research-room", branch: "main", token: "" },
+  status: null, index: { rounds: [] }, digest: "", theme: "", rolesText: "", roles: {},
+  directives: { active: [] }, comments: [], inbox: [],
+  rounds: new Map(), loadedFrom: null,
+  running: false, expectRunUntil: 0, pollTimer: null, loadingCount: 0, loadedOnce: false,
+  tab: "chat",
+};
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+const jstFmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const jstTime = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
+function jst(ts, timeOnly = false) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  return isNaN(d) ? String(ts) : (timeOnly ? jstTime : jstFmt).format(d);
+}
+function usd(x) { return "$" + (Number(x) || 0).toFixed(2); }
+
+let toastTimer;
+function toast(msg, isErr = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.classList.toggle("err", isErr); t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), isErr ? 6000 : 3500);
+}
+function busy(on) {
+  S.loadingCount += on ? 1 : -1;
+  $("#loading").classList.toggle("on", S.loadingCount > 0);
+}
+
+/* ------------------------------------------------------------------ markdown */
+DOMPurify.addHook("afterSanitizeAttributes", node => {
+  if (node.tagName === "A") {
+    const href = node.getAttribute("href") || "";
+    if (href.startsWith("#m-")) node.classList.add("ref");
+    else { node.setAttribute("target", "_blank"); node.setAttribute("rel", "noopener noreferrer"); }
+  }
+});
+function md(src) {
+  const linked = String(src || "").replace(/\[(r\d{4,}-t\d+)\](?!\()/g, "[$1](#m-$1)");
+  return DOMPurify.sanitize(marked.parse(linked, { gfm: true, breaks: true }));
+}
+
+/* ------------------------------------------------------------------ config */
+function loadCfg() {
+  S.cfg.owner = localStorage.getItem(LS.owner) || "";
+  S.cfg.repo = localStorage.getItem(LS.repo) || "research-room";
+  S.cfg.branch = localStorage.getItem(LS.branch) || "main";
+  S.cfg.token = localStorage.getItem(LS.token) || "";
+}
+function saveCfg() {
+  for (const k of ["owner", "repo", "branch", "token"]) localStorage.setItem(LS[k], S.cfg[k]);
+}
+const configured = () => !!(S.cfg.owner && S.cfg.repo && S.cfg.token);
+
+/* ------------------------------------------------------------------ GitHub API */
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+async function explain(res) {
+  let msg = "";
+  try { msg = (await res.json()).message || ""; } catch (_) { /* ignore */ }
+  if (res.status === 401) return "トークンが無効か期限切れです。設定タブでトークンを確認してください。";
+  if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") return "GitHub API の利用上限に達しました。しばらく待ってから再読み込みしてください。";
+  if (res.status === 403) return `権限がありません（${msg}）。トークンの権限（Contents と Actions の Read and write）を確認してください。`;
+  if (res.status === 404) return "見つかりません。ユーザー名・リポジトリ名・ブランチと、トークンの対象リポジトリを確認してください。";
+  if (res.status === 409) return "同時に更新されたため保存できませんでした。もう一度試してください。";
+  if (res.status === 422) return `リクエストが拒否されました（${msg}）。`;
+  return `GitHub API エラー ${res.status}: ${msg}`;
+}
+
+async function gh(path, { method = "GET", body, accept = "application/vnd.github+json" } = {}) {
+  const { owner, repo, token } = S.cfg;
+  const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: accept, "X-GitHub-Api-Version": "2022-11-28" };
+  if (body) headers["Content-Type"] = "application/json";
+  let res;
+  try {
+    res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+  } catch (_) {
+    throw new ApiError(0, "GitHub に接続できません。通信状況を確認してください。");
+  }
+  if (!res.ok) throw new ApiError(res.status, await explain(res));
+  return res;
+}
+const ref = () => encodeURIComponent(S.cfg.branch);
+async function readFile(path, { optional = false } = {}) {
+  try {
+    const res = await gh(`/contents/${path}?ref=${ref()}&t=${Date.now()}`, { accept: "application/vnd.github.raw+json" });
+    return await res.text();
+  } catch (e) {
+    if (optional && e.status === 404) return null;
+    throw e;
+  }
+}
+async function readJSON(path, fallback) {
+  const t = await readFile(path, { optional: true });
+  return t && t.trim() ? JSON.parse(t) : fallback;
+}
+function parseJSONL(text) {
+  return (text || "").split("\n").filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
+}
+function b64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/* ------------------------------------------------------------------ data */
+function parseRoles(yaml) {
+  const roles = {};
+  let cur = null;
+  const unq = s => s.trim().replace(/^["']|["']$/g, "");
+  for (const raw of (yaml || "").split("\n")) {
+    const line = raw.replace(/\s+#.*$/, "");  // trailing comment; a quoted "#4F46E5" has no space before #
+    let m;
+    if ((m = line.match(/^\s*-\s+id:\s*(.+)$/))) { cur = { id: unq(m[1]) }; roles[cur.id] = cur; }
+    else if (cur && (m = line.match(/^\s+(name|color):\s*(.+)$/))) cur[m[1]] = unq(m[2]);
+  }
+  return roles;
+}
+function role(id) {
+  if (id === "human") return { id, name: "あなた", color: "#3f6fb5" };
+  const r = S.roles[id] || { id, name: id || "?" };
+  const color = /^#[0-9a-fA-F]{3,8}$/.test(r.color || "") ? r.color : "#6B7280";
+  return { ...r, name: r.name || id, color };
+}
+function themeTitle(text) {
+  const lines = (text || "").split("\n").map(s => s.trim());
+  const h = lines.findIndex(l => l.startsWith("# "));
+  for (let i = h + 1; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    if (lines[i].startsWith("#")) break;
+    return lines[i];
+  }
+  return lines.find(l => l && !l.startsWith("#")) || "";
+}
+function roundNo(messageId) { const m = /^r(\d{4,})-t\d+$/.exec(messageId || ""); return m ? Number(m[1]) : null; }
+const roundNums = () => S.index.rounds.map(r => r.round).sort((a, b) => a - b);
+
+async function loadRound(n, force = false) {
+  if (!force && S.rounds.has(n)) return S.rounds.get(n);
+  const msgs = parseJSONL(await readFile(`state/rounds/r${String(n).padStart(4, "0")}.jsonl`, { optional: true }));
+  S.rounds.set(n, msgs);
+  return msgs;
+}
+async function loadInbox() {
+  let list = [];
+  try {
+    list = await (await gh(`/contents/inbox?ref=${ref()}&t=${Date.now()}`)).json();
+  } catch (e) { if (e.status !== 404) throw e; }
+  const files = (Array.isArray(list) ? list : []).filter(f => f.type === "file" && f.name.endsWith(".json"));
+  const items = await Promise.all(files.map(f => readFile(f.path, { optional: true }).then(t => { try { return JSON.parse(t); } catch (_) { return null; } })));
+  S.inbox = items.filter(Boolean).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+}
+
+async function refresh() {
+  if (!configured()) { showTab("settings"); renderSettings(); return; }
+  busy(true);
+  try {
+    const [status, index, digest, theme, rolesText, directives, commentsText] = await Promise.all([
+      readJSON("state/status.json", null),
+      readJSON("state/index.json", { rounds: [] }),
+      readFile("state/digest.md", { optional: true }),
+      readFile("config/theme.md", { optional: true }),
+      readFile("config/roles.yaml", { optional: true }),
+      readJSON("state/directives.json", { active: [] }),
+      readFile("state/comments.jsonl", { optional: true }),
+    ]);
+    if (!status) throw new ApiError(404, "state/status.json が見つかりません。リポジトリ名とブランチを確認してください。");
+    Object.assign(S, { status, index, digest: digest || "", theme: theme || "", rolesText: rolesText || "", directives });
+    S.roles = parseRoles(S.rolesText);
+    S.comments = parseJSONL(commentsText);
+    await loadInbox();
+    const nums = roundNums();
+    if (nums.length) {
+      const last = nums[nums.length - 1];
+      if (S.loadedFrom === null) S.loadedFrom = nums[Math.max(0, nums.length - ROUNDS_PER_PAGE)];
+      await Promise.all(nums.filter(n => n >= S.loadedFrom).map(n => loadRound(n, n === last)));
+    }
+    S.loadedOnce = true;
+    renderAll();
+    checkRuns();
+  } catch (e) {
+    renderAll();
+    showFatal(e);
+  } finally { busy(false); }
+}
+
+/* ------------------------------------------------------------------ workflow runs */
+async function checkRuns() {
+  if (!configured()) return;
+  try {
+    const counts = await Promise.all(["in_progress", "queued"].map(s =>
+      gh(`/actions/runs?status=${s}&per_page=1&t=${Date.now()}`).then(r => r.json()).then(d => d.total_count || 0)));
+    const now = counts[0] + counts[1] > 0;
+    const was = S.running;
+    S.running = now || Date.now() < S.expectRunUntil;
+    if (now) S.expectRunUntil = 0;
+    renderBadge();
+    if (was && !S.running) { toast("ラウンドが終わりました。最新の状態を読み込みます。"); refresh(); return; }
+  } catch (_) { /* Actions permission missing: show stored state only */ }
+  clearTimeout(S.pollTimer);
+  if (S.running) S.pollTimer = setTimeout(checkRuns, POLL_MS);
+}
+
+/* ------------------------------------------------------------------ comments */
+function newCommentId() {
+  const d = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "");
+  const rnd = Array.from(crypto.getRandomValues(new Uint8Array(2)), b => b.toString(16).padStart(2, "0")).join("");
+  return `c-${d}-${rnd}`;
+}
+async function postComment(fields) {
+  const c = { id: newCommentId(), created_at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), text: "", ...fields };
+  busy(true);
+  try {
+    await gh(`/contents/inbox/${c.id}.json`, {
+      method: "PUT",
+      body: { message: `comment: ${c.type}`, content: b64(JSON.stringify(c, null, 2) + "\n"), branch: S.cfg.branch },
+    });
+    S.inbox.push(c);
+    renderAll();
+    return c;
+  } finally { busy(false); }
+}
+function effectiveState() {
+  const ctl = [...S.inbox].reverse().find(c => c.type === "pause" || c.type === "resume");
+  if (ctl) return { state: ctl.type === "pause" ? "paused" : "active", pending: true };
+  return { state: S.status?.state || "active", pending: false };
+}
+
+/* ------------------------------------------------------------------ render */
+function renderAll() { renderBadge(); renderChat(); renderComments(); renderRaw(); }
+
+function renderBadge() {
+  const b = $("#badge");
+  if (!S.status) { b.hidden = true; return; }
+  const { state, pending } = effectiveState();
+  const key = S.running ? "running" : state;
+  b.className = "badge " + key;
+  b.textContent = STATE_LABELS[key] + (pending && !S.running ? "（反映待ち）" : "");
+  b.hidden = false;
+  $("#topic").textContent = themeTitle(S.theme);
+  const n = S.inbox.length;
+  $("#pendingDot").hidden = !n; $("#pendingDot").textContent = n;
+}
+
+function showFatal(e) {
+  $("#banners").innerHTML = `<div class="card error"><h2>読み込めませんでした</h2><div>${esc(e.message)}</div>
+    <div class="btnrow"><button class="btn" data-goto="settings">設定を開く</button><button class="btn" data-act="reload">再試行</button></div></div>`;
+}
+
+function renderChat() {
+  if (!S.status) { if (!configured()) $("#channel").innerHTML = ""; return; }
+  const st = S.status;
+  // banners
+  let banners = "";
+  if (st.last_error) banners += `<div class="card error"><h2>エラー</h2><div class="md">${md(st.last_error)}</div></div>`;
+  if (st.question_for_human) banners += `<div class="card question"><h2>司会からの質問</h2><div class="md">${md(st.question_for_human)}</div>
+      <div class="btnrow"><button class="btn primary" data-act="answer">返信する</button></div></div>`;
+  $("#banners").innerHTML = banners;
+
+  // channel header: theme, status, actions, digest
+  const { state, pending } = effectiveState();
+  const paused = state === "paused";
+  const lastIdx = S.index.rounds[S.index.rounds.length - 1];
+  $("#channel").innerHTML = `
+    <div class="card info">
+      <h2>テーマ</h2>
+      <div class="md collapsible closed" id="themeBox" style="--closed-h:4.8em">${md(S.theme.replace(/^#\s+研究テーマ\s*\n/, ""))}</div>
+      <button class="link-btn" data-toggle="themeBox">全文を表示</button>
+      <div class="statusline" style="margin-top:8px">
+        <span>最終実行 ${esc(jst(st.last_run_at) || "まだ無し")}</span>
+        <span>${esc(st.schedule_description || "")}</span>
+        <span>今月 ${usd(st.month_cost_usd)} / ${usd(st.monthly_budget_usd)}</span>
+        ${lastIdx ? `<span>第${lastIdx.round}ラウンドまで</span>` : ""}
+      </div>
+      <div class="btnrow">
+        <button class="btn primary" data-act="run" ${S.running ? "disabled" : ""}>${S.running ? "実行中…" : "今すぐ1ラウンド"}</button>
+        <button class="btn" data-act="${paused ? "resume" : "pause"}" ${pending ? "disabled" : ""}>${paused ? "再開する" : "一時停止"}</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>要約（digest）</h2>
+      <div class="md collapsible closed" id="digestBox" style="--closed-h:22em">${md(S.digest)}</div>
+      <button class="link-btn" data-toggle="digestBox">全文を表示</button>
+    </div>`;
+
+  // timeline
+  const nums = roundNums().filter(n => S.loadedFrom !== null && n >= S.loadedFrom);
+  const earlier = roundNums().filter(n => S.loadedFrom !== null && n < S.loadedFrom).length;
+  let html = "";
+  if (earlier) html += `<button class="btn loadmore" data-act="earlier">前のラウンドを読み込む（残り ${earlier}）</button>`;
+  if (!nums.length) html += `<div class="empty">まだ議論はありません。最初のラウンドが終わると、ここに会話が流れます。</div>`;
+  for (const n of nums) {
+    const info = S.index.rounds.find(r => r.round === n) || {};
+    html += `<div class="divider"><span>第${n}ラウンド · ${esc(jst(info.started_at))}</span></div>`;
+    html += `<div class="roundinfo"><b>目標</b> ${esc(info.goal || "")}<br>
+      <span class="chip ${esc(info.outcome)}">${esc(OUTCOME_LABELS[info.outcome] || info.outcome || "")}</span>
+      ${info.headline ? esc(info.headline) : ""} <span class="hint">· ${usd(info.cost_usd)}</span></div>`;
+    for (const c of S.comments.filter(c => c.processed_round === n && ["note", "directive", "reply", "retire_directive"].includes(c.type)))
+      html += commentHTML(c, false);
+    for (const m of S.rounds.get(n) || []) html += msgHTML(m);
+  }
+  $("#timeline").innerHTML = html;
+  $("#pending").innerHTML = S.inbox.filter(c => c.type !== "pause" && c.type !== "resume").map(c => commentHTML(c, true)).join("");
+  markOverflow($("#timeline"));
+  updateJump();
+}
+
+function msgHTML(m) {
+  if (m.kind === "system") return `<div class="sys" id="m-${esc(m.id)}"><div class="md">${md(m.content)}</div></div>`;
+  const r = role(m.role);
+  const kind = m.kind === "opening" ? `<span class="chip k-opening">開会</span>` : m.kind === "closing" ? `<span class="chip k-closing">閉会</span>` : "";
+  return `<article class="msg" id="m-${esc(m.id)}" data-id="${esc(m.id)}">
+    <div class="av" style="background:${r.color}">${esc((r.name || "?").slice(0, 1))}</div>
+    <div class="body">
+      <div class="meta"><b>${esc(r.name)}</b>${kind}<span class="t">${esc(jst(m.ts, true))} · ${esc(m.id)}</span></div>
+      <div class="content clamp md">${md(m.content)}</div>
+      <div class="acts">
+        <button data-act="more" hidden>続きを読む</button>
+        <button data-act="reply">返信</button>
+        ${m.reply_to ? `<a href="#m-${esc(m.reply_to)}">← ${esc(m.reply_to)}</a>` : ""}
+      </div>
+    </div></article>`;
+}
+
+function commentHTML(c, pending) {
+  const label = TYPE_LABELS[c.type] || c.type;
+  let target = "";
+  if (c.type === "reply" && c.target_message_id) target = ` → <a href="#m-${esc(c.target_message_id)}">${esc(c.target_message_id)}</a>（${esc(role(c.target_role).name)}）`;
+  if (c.type === "retire_directive") target = ` → ${esc(c.directive_id)}`;
+  const ack = !pending && c.ack_text
+    ? `<div class="ack">↳ ${esc(c.ack_text)}${c.ack_message_id ? ` <a href="#m-${esc(c.ack_message_id)}">${esc(c.ack_message_id)}</a>` : ""}</div>` : "";
+  return `<article class="msg human">
+    <div class="av">あ</div>
+    <div class="body">
+      <div class="meta"><b>あなた</b><span class="chip ${pending ? "pending" : ""}">${esc(label)}${pending ? "・未処理" : ""}</span>
+        <span class="t">${esc(jst(c.created_at))}${target}</span></div>
+      <div class="bubble md">${md(c.text || "")}</div>
+      ${pending ? `<div class="hint">次のラウンドの開会で司会が読みます。</div>` : ack}
+    </div></article>`;
+}
+
+function markOverflow(root) {
+  requestAnimationFrame(() => {
+    for (const el of $$(".content.clamp", root)) {
+      const over = el.scrollHeight > el.clientHeight + 4;
+      el.classList.toggle("overflow", over);
+      const btn = $('[data-act="more"]', el.parentElement);
+      if (btn) btn.hidden = !over;
+    }
+  });
+}
+
+function renderComments() {
+  const pendRetire = new Set(S.inbox.filter(c => c.type === "retire_directive").map(c => c.directive_id));
+  const act = S.directives.active || [];
+  $("#directives").innerHTML = act.length ? act.map(d => `<li><div class="md">${md(d.text)}</div>
+      <div class="sub">${esc(d.id)} · ${esc(jst(d.created_at))}
+      <button class="link-btn" data-act="retire" data-id="${esc(d.id)}" ${pendRetire.has(d.id) ? "disabled" : ""}>${pendRetire.has(d.id) ? "取り下げ待ち" : "取り下げ"}</button></div></li>`).join("")
+    : `<li class="hint">有効な方針はありません。</li>`;
+  $("#pendingList").innerHTML = S.inbox.length ? S.inbox.map(c => `<li><span class="chip pending">${esc(TYPE_LABELS[c.type] || c.type)}</span>
+      <span class="sub">${esc(jst(c.created_at))}</span><div class="md">${md(c.text || "")}</div></li>`).join("")
+    : `<li class="hint">未処理のコメントはありません。</li>`;
+  const done = [...S.comments].reverse().slice(0, 50);
+  $("#doneList").innerHTML = done.length ? done.map(c => `<li><span class="chip">${esc(TYPE_LABELS[c.type] || c.type)}</span>
+      <span class="sub">${esc(jst(c.created_at))}${c.processed_round ? ` · 第${c.processed_round}ラウンドで反映` : ""}</span>
+      <div class="md">${md(c.text || "")}</div>
+      ${c.ack_text ? `<div class="ack">↳ ${esc(c.ack_text)}${c.ack_message_id ? ` <a href="#m-${esc(c.ack_message_id)}">${esc(c.ack_message_id)}</a>` : ""}</div>` : ""}</li>`).join("")
+    : `<li class="hint">まだありません。</li>`;
+  $("#cTypeHint").textContent = TYPE_HINTS[$("#cType .on").dataset.type];
+}
+
+function renderSettings() {
+  $("#sOwner").value = S.cfg.owner; $("#sRepo").value = S.cfg.repo; $("#sBranch").value = S.cfg.branch;
+  $("#sToken").value = S.cfg.token || "";
+  renderRaw();
+}
+function renderRaw() {
+  $("#rawTheme").textContent = S.theme || "（未読み込み）";
+  $("#rawRoles").textContent = S.rolesText || "（未読み込み）";
+}
+
+/* ------------------------------------------------------------------ navigation */
+function showTab(tab) {
+  S.tab = tab;
+  for (const t of ["chat", "comments", "settings"]) $(`#view-${t}`).hidden = t !== tab;
+  $$(".tabbar button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  $("#composer").hidden = tab !== "chat";
+  document.documentElement.style.setProperty("--composer-h", tab === "chat" ? $("#composer").offsetHeight + "px" : "0px");
+  updateJump();
+  window.scrollTo(0, 0);
+}
+async function jumpTo(id) {
+  showTab("chat");
+  let el = document.getElementById("m-" + id);
+  const n = roundNo(id);
+  if (!el && n !== null && S.loadedFrom !== null && n < S.loadedFrom) {
+    busy(true);
+    try {
+      S.loadedFrom = n;
+      await Promise.all(roundNums().filter(x => x >= n).map(x => loadRound(x)));
+      renderChat();
+    } finally { busy(false); }
+    el = document.getElementById("m-" + id);
+  }
+  if (!el) { toast(`${id} が見つかりません`); return; }
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("hl"); void el.offsetWidth; el.classList.add("hl");
+}
+function updateJump() {
+  const end = $("#chatEnd").getBoundingClientRect().top;
+  $("#toBottom").hidden = S.tab !== "chat" || end < window.innerHeight + 40 || !roundNums().length;
+}
+
+/* ------------------------------------------------------------------ sheet (reply / answer) */
+let sheetSend = null;
+function openSheet({ title, quote = "", placeholder = "", onSend }) {
+  $("#shTitle").textContent = title;
+  $("#shQuote").textContent = quote; $("#shQuote").hidden = !quote;
+  $("#shText").value = ""; $("#shText").placeholder = placeholder;
+  sheetSend = onSend;
+  $("#sheetBg").style.display = "block";
+  requestAnimationFrame(() => $("#sheet").classList.add("open"));
+  setTimeout(() => $("#shText").focus(), 220);
+}
+function closeSheet() {
+  $("#sheet").classList.remove("open");
+  $("#sheetBg").style.display = "none";
+  sheetSend = null;
+}
+function openReply(id) {
+  const m = (S.rounds.get(roundNo(id)) || []).find(x => x.id === id);
+  if (!m || m.kind === "system") return;
+  const r = role(m.role);
+  openSheet({
+    title: `${r.name}（${id}）に返信`,
+    quote: m.content.replace(/\s+/g, " ").slice(0, 220),
+    placeholder: "この発言への返信。次のラウンドで、この役割が必ず答えます。",
+    onSend: text => postComment({ type: "reply", text, target_message_id: id, target_role: m.role }),
+  });
+}
+
+/* ------------------------------------------------------------------ download */
+async function downloadAll() {
+  busy(true);
+  try {
+    const nums = roundNums();
+    await Promise.all(nums.map(n => loadRound(n)));
+    let out = `# 研究ルーム 全ログ\n\n書き出し: ${jst(new Date().toISOString())} JST\n\n## テーマ\n\n${S.theme}\n\n## 最新の要約\n\n${S.digest}\n`;
+    for (const n of nums) {
+      const info = S.index.rounds.find(r => r.round === n) || {};
+      out += `\n---\n\n# 第${n}ラウンド（${jst(info.started_at)}）\n\n- 目標: ${info.goal || ""}\n- 結果: ${OUTCOME_LABELS[info.outcome] || info.outcome || ""} / ${info.headline || ""}\n- コスト: ${usd(info.cost_usd)}\n`;
+      for (const c of S.comments.filter(c => c.processed_round === n))
+        out += `\n### あなた（${TYPE_LABELS[c.type] || c.type}・${c.id}）\n\n${c.text || ""}\n${c.ack_text ? `\n> 対応: ${c.ack_text}\n` : ""}`;
+      for (const m of S.rounds.get(n) || [])
+        out += `\n### [${m.id}] ${m.kind === "system" ? "システム" : role(m.role).name}${m.kind === "opening" ? "（開会）" : m.kind === "closing" ? "（閉会）" : ""}\n\n${m.content}\n`;
+    }
+    const blob = new Blob([out], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `research-room-log-${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    S.loadedFrom = nums[0] ?? null;
+    renderChat();
+  } catch (e) { toast(e.message, true); } finally { busy(false); }
+}
+
+/* ------------------------------------------------------------------ connection test */
+async function connectionTest() {
+  const out = $("#sTest");
+  const line = (ok, text) => `<li class="${ok ? "test-ok" : "test-ng"}">${ok ? "✓" : "✗"} ${esc(text)}</li>`;
+  out.innerHTML = `<li class="hint">確認中…</li>`;
+  const rows = [];
+  try { await gh(""); rows.push(line(true, "リポジトリにアクセスできます")); }
+  catch (e) { out.innerHTML = line(false, e.message); return false; }
+  try { await readFile("state/status.json"); rows.push(line(true, "status.json を読めます")); }
+  catch (e) { rows.push(line(false, `status.json: ${e.message}`)); out.innerHTML = rows.join(""); return false; }
+  try { await gh(`/actions/runs?per_page=1`); rows.push(line(true, "Actions の状態を読めます")); }
+  catch (e) { rows.push(line(false, `Actions: ${e.message}（「今すぐ1ラウンド」と実行中の表示が使えません）`)); }
+  out.innerHTML = rows.join("");
+  return true;
+}
+
+/* ------------------------------------------------------------------ events */
+function setSeg(seg, type) { $$("button", seg).forEach(b => b.classList.toggle("on", b.dataset.type === type)); }
+
+document.addEventListener("click", async e => {
+  const t = e.target.closest("button, a");
+  if (!t) return;
+  const href = t.getAttribute("href");
+  if (t.tagName === "A" && href && href.startsWith("#m-")) { e.preventDefault(); jumpTo(href.slice(3)); return; }
+  if (t.dataset.tab) { showTab(t.dataset.tab); return; }
+  if (t.dataset.goto) { showTab(t.dataset.goto); return; }
+  if (t.dataset.toggle) {
+    const box = document.getElementById(t.dataset.toggle);
+    const closed = box.classList.toggle("closed");
+    t.textContent = closed ? "全文を表示" : "閉じる";
+    return;
+  }
+  const act = t.dataset.act;
+  if (!act) return;
+  try {
+    if (act === "reload") refresh();
+    else if (act === "more") {
+      const c = $(".content", t.closest(".body"));
+      c.classList.remove("clamp", "overflow"); t.hidden = true;
+    } else if (act === "reply") openReply(t.closest(".msg").dataset.id);
+    else if (act === "earlier") {
+      const nums = roundNums();
+      const idx = nums.indexOf(S.loadedFrom);
+      S.loadedFrom = nums[Math.max(0, idx - ROUNDS_PER_PAGE)];
+      busy(true);
+      try { await Promise.all(nums.filter(n => n >= S.loadedFrom).map(n => loadRound(n))); } finally { busy(false); }
+      renderChat();
+    } else if (act === "answer") {
+      const q = S.status.question_for_human;
+      openSheet({
+        title: "司会の質問に答える", quote: q, placeholder: "回答（メモとして次のラウンドに届きます）",
+        onSend: text => postComment({ type: "note", text: `（司会の質問「${q}」への回答）\n${text}` }),
+      });
+    } else if (act === "run") {
+      if (!confirm("今すぐ1ラウンドを実行します（一時停止中・人間待ちでも実行されます）。よろしいですか？")) return;
+      busy(true);
+      try {
+        await gh(`/actions/workflows/round.yml/dispatches`, { method: "POST", body: { ref: S.cfg.branch, inputs: { force: "true" } } });
+      } finally { busy(false); }
+      S.running = true; S.expectRunUntil = Date.now() + 3 * 60 * 1000;
+      renderAll(); toast("実行を開始しました。数分で会話が更新されます。");
+      clearTimeout(S.pollTimer); S.pollTimer = setTimeout(checkRuns, 10000);
+    } else if (act === "pause") {
+      await postComment({ type: "pause" });
+      toast("一時停止を送信しました。次の実行時に止まります。");
+    } else if (act === "resume") {
+      await postComment({ type: "resume" });
+      toast("再開を送信しました。次の定期実行から議論が始まります。すぐ始めるなら「今すぐ1ラウンド」を押してください。");
+    } else if (act === "retire") {
+      if (!confirm(`方針 ${t.dataset.id} を取り下げますか？`)) return;
+      await postComment({ type: "retire_directive", directive_id: t.dataset.id });
+      toast("取り下げを送信しました。次のラウンドで反映されます。");
+    }
+  } catch (err) { toast(err.message, true); }
+});
+
+// long-press on a message opens the reply sheet
+let pressTimer = null;
+document.addEventListener("touchstart", e => {
+  const msg = e.target.closest(".msg:not(.human)");
+  if (!msg || e.target.closest("a, button")) return;
+  pressTimer = setTimeout(() => { pressTimer = null; if (navigator.vibrate) navigator.vibrate(10); openReply(msg.dataset.id); }, 550);
+}, { passive: true });
+for (const ev of ["touchend", "touchmove", "touchcancel"]) document.addEventListener(ev, () => { clearTimeout(pressTimer); pressTimer = null; }, { passive: true });
+
+// quick composer (chat tab)
+function fitComposer() {
+  const ta = $("#qText");
+  ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, window.innerHeight * 0.3) + "px";
+  $("#qSend").disabled = !ta.value.trim();
+  if (S.tab === "chat") document.documentElement.style.setProperty("--composer-h", $("#composer").offsetHeight + "px");
+}
+$("#qText").addEventListener("input", fitComposer);
+$("#qType").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  setSeg($("#qType"), b.dataset.type);
+  $("#qText").placeholder = b.dataset.type === "directive" ? "方針を送る（取り下げるまで毎ターン有効）" : "メモを送る（次のラウンドで反映）";
+});
+$("#qSend").addEventListener("click", async () => {
+  const text = $("#qText").value.trim(); if (!text) return;
+  const type = $("#qType .on").dataset.type;
+  $("#qSend").disabled = true;
+  try {
+    await postComment({ type, text });
+    $("#qText").value = ""; fitComposer(); setSeg($("#qType"), "note");
+    toast(`${TYPE_LABELS[type]}を送信しました。次のラウンドで反映されます。`);
+    setTimeout(() => $("#chatEnd").scrollIntoView({ behavior: "smooth" }), 50);
+  } catch (err) { toast(err.message, true); fitComposer(); }
+});
+
+// comments tab
+$("#cType").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  setSeg($("#cType"), b.dataset.type); $("#cTypeHint").textContent = TYPE_HINTS[b.dataset.type];
+});
+$("#cSend").addEventListener("click", async () => {
+  const text = $("#cText").value.trim();
+  if (!text) { toast("本文を入力してください", true); return; }
+  const type = $("#cType .on").dataset.type;
+  try { await postComment({ type, text }); $("#cText").value = ""; toast(`${TYPE_LABELS[type]}を送信しました。`); }
+  catch (err) { toast(err.message, true); }
+});
+
+// sheet
+$("#shCancel").addEventListener("click", closeSheet);
+$("#sheetBg").addEventListener("click", closeSheet);
+$("#shSend").addEventListener("click", async () => {
+  const text = $("#shText").value.trim();
+  if (!text || !sheetSend) return;
+  $("#shSend").disabled = true;
+  try { await sheetSend(text); closeSheet(); toast("送信しました。次のラウンドで反映されます。"); }
+  catch (err) { toast(err.message, true); }
+  finally { $("#shSend").disabled = false; }
+});
+
+// settings
+$("#sSave").addEventListener("click", async () => {
+  S.cfg.owner = $("#sOwner").value.trim();
+  S.cfg.repo = $("#sRepo").value.trim() || "research-room";
+  S.cfg.branch = $("#sBranch").value.trim() || "main";
+  S.cfg.token = $("#sToken").value.trim();
+  if (!configured()) { toast("ユーザー名とトークンを入力してください", true); return; }
+  saveCfg();
+  S.rounds.clear(); S.loadedFrom = null;
+  if (await connectionTest()) { toast("接続できました"); await refresh(); }
+});
+$("#sClear").addEventListener("click", () => {
+  if (!confirm("この端末からトークンを削除しますか？")) return;
+  S.cfg.token = ""; localStorage.removeItem(LS.token);
+  $("#sToken").value = ""; $("#sTest").innerHTML = "";
+  toast("トークンを削除しました");
+});
+$("#dlAll").addEventListener("click", downloadAll);
+$("#reloadBtn").addEventListener("click", () => refresh());
+$("#toBottom").addEventListener("click", () => $("#chatEnd").scrollIntoView({ behavior: "smooth" }));
+window.addEventListener("scroll", updateJump, { passive: true });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && configured()) refresh(); });
+
+/* ------------------------------------------------------------------ start */
+loadCfg();
+renderSettings();
+if (configured()) { showTab("chat"); refresh(); }
+else {
+  showTab("settings");
+  $("#sTest").innerHTML = `<li class="hint">はじめに GitHub ユーザー名とトークンを入力してください。</li>`;
+}
+</script>
+</body>
+</html>
