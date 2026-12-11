@@ -557,7 +557,15 @@ function effectiveState() {
 }
 
 /** Start a round now: resume first if paused, then dispatch the workflow (it runs with --force). */
+function capReached() {
+  const max = S.status?.max_rounds;
+  return !!max && (S.status?.last_round || 0) >= max;
+}
+
 async function continueNow() {
+  if (capReached()) {
+    throw new ApiError(0, `上限の${S.status.max_rounds}ラウンドに達したため、これ以上は実行しません。続けるには settings.yaml の round.max_rounds を上げてください。`);
+  }
   if (S.status?.state === "paused_budget") {
     throw new ApiError(0, "今月の予算上限に達しているため実行できません。settings.yaml の budget.monthly_usd を上げてください。");
   }
@@ -617,10 +625,11 @@ function renderChat() {
         <span>最終実行 ${esc(jst(st.last_run_at) || "まだ無し")}</span>
         <span>${esc(st.schedule_description || "")}</span>
         <span>今月 ${usd(st.month_cost_usd)} / ${usd(st.monthly_budget_usd)}</span>
-        ${lastIdx ? `<span>第${lastIdx.round}ラウンドまで</span>` : ""}
+        ${st.max_rounds ? `<span>第${st.last_round || 0} / ${st.max_rounds}ラウンド完了</span>`
+          : lastIdx ? `<span>第${lastIdx.round}ラウンドまで</span>` : ""}
       </div>
       <div class="btnrow">
-        <button class="btn primary" data-act="run" ${S.running ? "disabled" : ""}>${S.running ? "実行中…" : "▶ 今すぐ続ける"}</button>
+        <button class="btn primary" data-act="run" ${S.running || capReached() ? "disabled" : ""}>${S.running ? "実行中…" : capReached() ? "上限に達しました" : "▶ 今すぐ続ける"}</button>
         <button class="btn" data-act="${paused ? "resume" : "pause"}" ${pending ? "disabled" : ""}>${paused ? "再開する" : "一時停止"}</button>
       </div>
     </div>
