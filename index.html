@@ -183,6 +183,20 @@ pre.raw { white-space: pre-wrap; font-size: 12.5px; background: var(--code); pad
 .loading { height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 50% 100%; animation: load 1s linear infinite; visibility: hidden; position: absolute; left: 0; right: 0; bottom: -1px; }
 .loading.on { visibility: visible; }
 @keyframes load { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+/* live / discussion view */
+.btn.wide { width: 100%; margin-top: 10px; padding: 10px 12px; font-size: 15px; }
+.livebar { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--danger); }
+.livedot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: pulse .8s infinite alternate; flex: 0 0 auto; }
+.chip.live { background: var(--danger-soft); color: var(--danger); }
+.dbar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg2); font-size: 13.5px; font-weight: 700; }
+.dbar .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.typing { display: flex; gap: 10px; align-items: center; padding: 8px 14px; color: var(--muted); font-size: 13.5px; }
+.typing .av { opacity: .85; }
+.typing .dots span { display: inline-block; width: 5px; height: 5px; margin: 0 1.5px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; vertical-align: middle; }
+.typing .dots span:nth-child(2) { animation-delay: .2s; } .typing .dots span:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .2 } 40% { opacity: 1 } }
+.typing .next { font-size: 12px; margin-top: 2px; }
+.msg.fresh { animation: hl 2.2s ease-out; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -203,6 +217,11 @@ pre.raw { white-space: pre-wrap; font-size: 12.5px; background: var(--code); pad
 <main class="wrap">
   <!-- 会話 -->
   <section id="view-chat">
+    <div class="dbar" id="discussBar" hidden>
+      <button class="link-btn" data-act="undiscuss">← 戻る</button>
+      <span class="title" id="discussTitle">議論の全記録</span>
+      <span id="discussLive"></span>
+    </div>
     <div id="banners"></div>
     <div id="channel"></div>
     <div class="timeline" id="timeline"></div>
@@ -315,6 +334,9 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = { owner: "rr.owner", repo: "rr.repo", branch: "rr.branch", token: "rr.token" };
 const ROUNDS_PER_PAGE = 3;
 const POLL_MS = 30000;
+const LIVE_MS = 6000;                 // how often to read the live feed while a round runs
+const LIVE_STALE_MS = 20 * 60 * 1000;  // a "running" feed older than this is treated as dead
+const LIVE_BRANCH = "live";
 const STATE_LABELS = { active: "稼働中", running: "実行中", paused: "一時停止", awaiting_human: "人間待ち", paused_budget: "予算停止" };
 const OUTCOME_LABELS = { continue: "継続", awaiting_human: "人間待ち", converged: "収束", budget_stop: "予算停止", error: "エラー" };
 const TYPE_LABELS = { note: "メモ", directive: "方針", reply: "返信", pause: "一時停止", resume: "再開", retire_directive: "方針の取り下げ" };
@@ -330,6 +352,7 @@ const S = {
   rounds: new Map(), loadedFrom: null,
   running: false, expectRunUntil: 0, pollTimer: null, loadingCount: 0, loadedOnce: false,
   tab: "chat",
+  live: null, liveTimer: null, livePolling: false, discuss: false, expanded: new Set(), seen: new Set(),
 };
 
 function esc(s) {
@@ -410,9 +433,10 @@ async function gh(path, { method = "GET", body, accept = "application/vnd.github
   return res;
 }
 const ref = () => encodeURIComponent(S.cfg.branch);
-async function readFile(path, { optional = false } = {}) {
+async function readFile(path, { optional = false, branch = null } = {}) {
   try {
-    const res = await gh(`/contents/${path}?ref=${ref()}&t=${Date.now()}`, { accept: "application/vnd.github.raw+json" });
+    const r = branch ? encodeURIComponent(branch) : ref();
+    const res = await gh(`/contents/${path}?ref=${r}&t=${Date.now()}`, { accept: "application/vnd.github.raw+json" });
     return await res.text();
   } catch (e) {
     if (optional && e.status === 404) return null;
@@ -503,11 +527,13 @@ async function refresh() {
     if (nums.length) {
       const last = nums[nums.length - 1];
       if (S.loadedFrom === null) S.loadedFrom = nums[Math.max(0, nums.length - ROUNDS_PER_PAGE)];
+      if (S.discuss) S.loadedFrom = nums[0];
       await Promise.all(nums.filter(n => n >= S.loadedFrom).map(n => loadRound(n, n === last)));
     }
     S.loadedOnce = true;
     renderAll();
     checkRuns();
+    pollLive({ fromRefresh: true });
   } catch (e) {
     renderAll();
     showFatal(e);
@@ -522,10 +548,11 @@ async function checkRuns() {
       gh(`/actions/runs?status=${s}&per_page=1&t=${Date.now()}`).then(r => r.json()).then(d => d.total_count || 0)));
     const now = counts[0] + counts[1] > 0;
     const was = S.running;
-    S.running = now || Date.now() < S.expectRunUntil;
+    S.running = now || Date.now() < S.expectRunUntil || liveRound()?.phase === "running";
     if (now) S.expectRunUntil = 0;
     renderBadge();
-    if (was && !S.running) { toast("ラウンドが終わりました。最新の状態を読み込みます。"); refresh(); return; }
+    if (S.running) ensureLivePolling();
+    if (was && !S.running && !liveRound()) { toast("ラウンドが終わりました。最新の状態を読み込みます。"); refresh(); return; }
   } catch (_) { /* Actions permission missing: show stored state only */ }
   clearTimeout(S.pollTimer);
   if (S.running) S.pollTimer = setTimeout(checkRuns, POLL_MS);
@@ -579,6 +606,72 @@ async function continueNow() {
   renderAll();
   toast(wasRunning ? "実行中のラウンドが終わり次第、続けて実行します。" : "ラウンドを開始しました。数分で会話が更新されます。");
   clearTimeout(S.pollTimer); S.pollTimer = setTimeout(checkRuns, 10000);
+  ensureLivePolling();
+}
+
+/* ------------------------------------------------------------------ live feed */
+/** The round in progress (from the `live` branch), or null when nothing newer than main is running. */
+function liveRound() {
+  const L = S.live;
+  if (!L || !S.status || !(L.round > (S.status.last_round || 0))) return null;
+  // a dead worker leaves "running" behind; a finished round whose commit never landed leaves "done"
+  if (Date.now() - Date.parse(L.updated_at) > (L.phase === "running" ? LIVE_STALE_MS : 10 * 60 * 1000)) return null;
+  return L;
+}
+const liveKey = () => { const L = liveRound(); return L ? `${L.round}|${L.updated_at}|${L.phase}|${L.messages.length}` : ""; };
+function ensureLivePolling() { if (!S.liveTimer && !S.livePolling) pollLive(); }
+
+async function pollLive({ fromRefresh = false } = {}) {
+  clearTimeout(S.liveTimer); S.liveTimer = null;
+  if (!configured() || S.livePolling) return;
+  S.livePolling = true;
+  let caughtUp = false;
+  try {
+    const before = liveKey();
+    try {
+      const t = await readFile("live.json", { optional: true, branch: LIVE_BRANCH });
+      S.live = t ? JSON.parse(t) : null;
+    } catch (_) { /* no live branch yet, or offline: keep what we have */ }
+    const L = liveRound();
+    if (L && L.phase === "running") S.running = true;
+    if (liveKey() !== before) { renderBadge(); renderChat({ follow: true }); }
+    // the round has ended on the live branch: wait for main to catch up, then reload
+    if (L && L.phase !== "running" && !fromRefresh) { await refresh(); caughtUp = !liveRound(); }
+  } finally { S.livePolling = false; }
+  const keep = !caughtUp && (liveRound() || S.running);
+  if (keep && document.visibilityState === "visible") S.liveTimer = setTimeout(pollLive, LIVE_MS);
+}
+
+function liveHTML() {
+  const L = liveRound();
+  if (!L) return "";
+  let html = `<div class="divider"><span>第${L.round}ラウンド · ${esc(jst(L.started_at))} <span class="chip live">● ライブ</span></span></div>`;
+  if (L.goal) html += `<div class="roundinfo"><b>目標</b> ${esc(L.goal)}</div>`;
+  for (const m of L.messages || []) html += msgHTML(m);
+  if (L.phase === "running" && L.speaking) {
+    const r = role(L.speaking);
+    const what = { opening: "開会の準備をしています", closing: "閉会のまとめを書いています", digest: "要約をまとめています" }[L.speaking_kind] || "発言を考えています";
+    const next = (L.queue_rest || []).map(id => role(id).name).join(" → ");
+    html += `<div class="typing"><div class="av" style="background:${r.color}">${esc((r.name || "?").slice(0, 1))}</div>
+      <div><div><b>${esc(r.name)}</b> が${what} <span class="dots"><span></span><span></span><span></span></span></div>
+      ${next ? `<div class="next">このあと: ${esc(next)}${L.speaking_kind === "message" ? " → 司会（閉会）" : ""}</div>` : ""}</div></div>`;
+  } else if (L.phase !== "running") {
+    html += `<div class="sys">ラウンドが終わりました。記録を保存しています…</div>`;
+  }
+  return html;
+}
+
+async function loadAllRounds() {
+  busy(true);
+  try { await Promise.all(roundNums().map(n => loadRound(n))); } finally { busy(false); }
+  S.loadedFrom = roundNums()[0] ?? null;
+}
+async function setDiscuss(on) {
+  S.discuss = on;
+  if (on) await loadAllRounds();
+  renderChat();
+  if (on) { ensureLivePolling(); requestAnimationFrame(() => $("#chatEnd").scrollIntoView()); }
+  else window.scrollTo(0, 0);
 }
 
 /* ------------------------------------------------------------------ render */
@@ -602,9 +695,17 @@ function showFatal(e) {
     <div class="btnrow"><button class="btn" data-goto="settings">設定を開く</button><button class="btn" data-act="reload">再試行</button></div></div>`;
 }
 
-function renderChat() {
+function renderChat({ follow = false } = {}) {
   if (!S.status) { if (!configured()) $("#channel").innerHTML = ""; return; }
   const st = S.status;
+  const nearBottom = $("#chatEnd").getBoundingClientRect().top < window.innerHeight + 220;
+  $("#discussBar").hidden = !S.discuss;
+  $("#banners").hidden = $("#channel").hidden = S.discuss;
+  if (S.discuss) {
+    const L = liveRound(), n = roundNums().length;
+    $("#discussTitle").textContent = `議論の全記録（${n ? `第1〜${n}ラウンド` : "まだ無し"}${L ? ` ＋ 第${L.round}ラウンド進行中` : ""}）`;
+    $("#discussLive").innerHTML = L && L.phase === "running" ? `<span class="chip live">● ライブ</span>` : "";
+  }
   // banners
   let banners = "";
   if (st.last_error) banners += `<div class="card error"><h2>エラー</h2><div class="md">${md(st.last_error)}</div></div>`;
@@ -628,6 +729,8 @@ function renderChat() {
         ${st.max_rounds ? `<span>第${st.last_round || 0} / ${st.max_rounds}ラウンド完了</span>`
           : lastIdx ? `<span>第${lastIdx.round}ラウンドまで</span>` : ""}
       </div>
+      ${liveRound() && liveRound().phase === "running" ? `<div class="livebar"><span class="livedot"></span>いま第${liveRound().round}ラウンドを議論中（${esc(role(liveRound().speaking).name)}の番）</div>` : ""}
+      <button class="btn wide" data-act="discuss">💬 議論を見る（全履歴${liveRound() ? "・ライブ" : ""}）</button>
       <div class="btnrow">
         <button class="btn primary" data-act="run" ${S.running || capReached() ? "disabled" : ""}>${S.running ? "実行中…" : capReached() ? "上限に達しました" : "▶ 今すぐ続ける"}</button>
         <button class="btn" data-act="${paused ? "resume" : "pause"}" ${pending ? "disabled" : ""}>${paused ? "再開する" : "一時停止"}</button>
@@ -644,7 +747,7 @@ function renderChat() {
   const earlier = roundNums().filter(n => S.loadedFrom !== null && n < S.loadedFrom).length;
   let html = "";
   if (earlier) html += `<div class="btnrow" style="justify-content:center"><button class="btn" data-act="earlier">前の${Math.min(earlier, ROUNDS_PER_PAGE)}ラウンドを読み込む</button><button class="btn" data-act="all">すべて読み込む（残り ${earlier}）</button></div>`;
-  if (!nums.length) html += `<div class="empty">まだ議論はありません。最初のラウンドが終わると、ここに会話が流れます。</div>`;
+  if (!nums.length && !liveRound()) html += `<div class="empty">まだ議論はありません。ラウンドが始まると、ここに会話がリアルタイムで流れます。</div>`;
   for (const n of nums) {
     const info = S.index.rounds.find(r => r.round === n) || {};
     html += `<div class="divider"><span>第${n}ラウンド · ${esc(jst(info.started_at))}</span></div>`;
@@ -655,7 +758,13 @@ function renderChat() {
       html += commentHTML(c, false);
     for (const m of S.rounds.get(n) || []) html += msgHTML(m);
   }
+  html += liveHTML();
   $("#timeline").innerHTML = html;
+  // highlight messages that arrived since the last render, and follow the conversation
+  const ids = $$("#timeline .msg[data-id]").map(el => el.dataset.id);
+  if (S.seen.size) for (const id of ids) if (!S.seen.has(id)) document.getElementById("m-" + id)?.classList.add("fresh");
+  ids.forEach(id => S.seen.add(id));
+  if (follow && nearBottom) requestAnimationFrame(() => $("#chatEnd").scrollIntoView({ behavior: "smooth" }));
   $("#pending").innerHTML = S.inbox.filter(c => c.type !== "pause" && c.type !== "resume").map(c => commentHTML(c, true)).join("");
   markOverflow($("#timeline"));
   updateJump();
@@ -669,7 +778,7 @@ function msgHTML(m) {
     <div class="av" style="background:${r.color}">${esc((r.name || "?").slice(0, 1))}</div>
     <div class="body">
       <div class="meta"><b>${esc(r.name)}</b>${kind}<span class="t">${esc(jst(m.ts, true))} · ${esc(m.id)}</span></div>
-      <div class="content clamp md">${md(m.content)}</div>
+      <div class="content ${S.expanded.has(m.id) ? "" : "clamp"} md">${md(m.content)}</div>
       <div class="acts">
         <button data-act="more" hidden>続きを読む</button>
         <button data-act="reply">返信</button>
@@ -863,7 +972,10 @@ document.addEventListener("click", async e => {
   if (!t) return;
   const href = t.getAttribute("href");
   if (t.tagName === "A" && href && href.startsWith("#m-")) { e.preventDefault(); jumpTo(href.slice(3)); return; }
-  if (t.dataset.tab) { showTab(t.dataset.tab); return; }
+  if (t.dataset.tab) {
+    if (t.dataset.tab === "chat" && S.discuss && S.tab === "chat") { setDiscuss(false); return; }
+    showTab(t.dataset.tab); return;
+  }
   if (t.dataset.goto) { showTab(t.dataset.goto); return; }
   if (t.dataset.toggle) {
     const box = document.getElementById(t.dataset.toggle);
@@ -878,6 +990,7 @@ document.addEventListener("click", async e => {
     else if (act === "more") {
       const c = $(".content", t.closest(".body"));
       c.classList.remove("clamp", "overflow"); t.hidden = true;
+      const id = t.closest(".msg")?.dataset.id; if (id) S.expanded.add(id);
     } else if (act === "reply") openReply(t.closest(".msg").dataset.id);
     else if (act === "earlier") {
       const nums = roundNums();
@@ -895,10 +1008,10 @@ document.addEventListener("click", async e => {
     } else if (act === "run") {
       if (!confirm("今すぐ1ラウンドを始めます（一時停止中なら再開します）。よろしいですか？")) return;
       await continueNow();
-    } else if (act === "all") {
-      busy(true);
-      try { await Promise.all(roundNums().map(n => loadRound(n))); } finally { busy(false); }
-      S.loadedFrom = roundNums()[0] ?? null;
+    } else if (act === "discuss") await setDiscuss(true);
+    else if (act === "undiscuss") await setDiscuss(false);
+    else if (act === "all") {
+      await loadAllRounds();
       renderChat();
     } else if (act === "pause") {
       await postComment({ type: "pause" });
